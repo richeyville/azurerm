@@ -1061,18 +1061,8 @@ func resourceBatchUpdate(d *pluginsdk.ResourceData, meta interface{}) error {
 	}
 
 	parameters.Properties.ScaleSettings = scaleSettings
-
-	taskSchedulingPolicy, err := ExpandBatchPoolTaskSchedulingPolicy(d)
-	if err != nil {
-		log.Printf(`[DEBUG] expanding "task_scheduling_policy": %v`, err)
-	}
-	parameters.Properties.TaskSchedulingPolicy = taskSchedulingPolicy
-
-	userAccounts, err := ExpandBatchPoolUserAccounts(d)
-	if err != nil {
-		log.Printf(`[DEBUG] expanding "user_accounts": %v`, err)
-	}
-	parameters.Properties.UserAccounts = userAccounts
+	parameters.Properties.TaskSchedulingPolicy = ExpandBatchPoolTaskSchedulingPolicy(d.Get("task_scheduling_policy").([]interface{}))
+	parameters.Properties.UserAccounts = ExpandBatchPoolUserAccounts(d.Get("user_accounts").([]interface{}))
 
 	if startTaskValue, startTaskOk := d.GetOk("start_task"); startTaskOk {
 		startTaskList := startTaskValue.([]interface{})
@@ -1113,21 +1103,9 @@ func resourceBatchUpdate(d *pluginsdk.ResourceData, meta interface{}) error {
 		parameters.Properties.DeploymentConfiguration.VirtualMachineConfiguration.DataDisks = expandBatchPoolDataDisks(d.Get("data_disks").([]interface{}))
 	}
 
-	identity, err := identity.ExpandUserAssignedMap(d.Get("identity").([]interface{}))
-	if err != nil {
-		return fmt.Errorf("expanding `identity`: %+v", err)
-	}
-	parameters.Identity = identity
-
 	parameters.Properties.InterNodeCommunication = pointer.To(pool.InterNodeCommunicationState(d.Get("inter_node_communication").(string)))
 	parameters.Properties.Metadata = ExpandBatchMetaData(d.Get("metadata").(map[string]interface{}))
 	parameters.Properties.MountConfiguration = ExpandBatchPoolMountConfigurations(d.Get("mount").([]interface{}))
-
-	scaleSettings, err := expandBatchPoolScaleSettings(d)
-	if err != nil {
-		return fmt.Errorf("expanding scale settings: %+v", err)
-	}
-	parameters.Properties.ScaleSettings = scaleSettings
 
 	if startTaskValue, startTaskOk := d.GetOk("start_task"); startTaskOk {
 		startTask, startTaskErr := ExpandBatchPoolStartTask(startTaskValue.([]interface{}))
