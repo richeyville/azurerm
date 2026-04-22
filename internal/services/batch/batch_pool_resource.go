@@ -1049,11 +1049,11 @@ func resourceBatchUpdate(d *pluginsdk.ResourceData, meta interface{}) error {
 		parameters.Properties.ResizeOperationStatus = nil
 	}
 
-	identity, err := identity.ExpandUserAssignedMap(d.Get("identity").([]interface{}))
+	identityResult, err := identity.ExpandUserAssignedMap(d.Get("identity").([]interface{}))
 	if err != nil {
 		return fmt.Errorf(`expanding "identity": %v`, err)
 	}
-	parameters.Identity = identity
+	parameters.Identity = identityResult
 
 	scaleSettings, err := expandBatchPoolScaleSettings(d)
 	if err != nil {
@@ -1107,28 +1107,9 @@ func resourceBatchUpdate(d *pluginsdk.ResourceData, meta interface{}) error {
 	parameters.Properties.Metadata = ExpandBatchMetaData(d.Get("metadata").(map[string]interface{}))
 	parameters.Properties.MountConfiguration = ExpandBatchPoolMountConfigurations(d.Get("mount").([]interface{}))
 
-	if startTaskValue, startTaskOk := d.GetOk("start_task"); startTaskOk {
-		startTask, startTaskErr := ExpandBatchPoolStartTask(startTaskValue.([]interface{}))
-		if startTaskErr != nil {
-			return fmt.Errorf("expanding `start_task`: %+v", startTaskErr)
-		}
-
-		// start task should have a user identity defined
-		if userIdentityError := validateUserIdentity(startTask.UserIdentity); userIdentityError != nil {
-			return fmt.Errorf("validating `user_identity`: %+v", userIdentityError)
-		}
-		parameters.Properties.StartTask = startTask
-	} else {
-		parameters.Properties.StartTask = nil
-	}
-
-	parameters.Properties.TaskSchedulingPolicy = ExpandBatchPoolTaskSchedulingPolicy(d.Get("task_scheduling_policy").([]interface{}))
-
 	if targetNodeCommunicationMode, ok := d.GetOk("target_node_communication_mode"); ok {
 		parameters.Properties.TargetNodeCommunicationMode = pointer.To(pool.NodeCommunicationMode(targetNodeCommunicationMode.(string)))
 	}
-
-	parameters.Properties.UserAccounts = ExpandBatchPoolUserAccounts(d.Get("user_accounts").([]interface{}))
 
 	if err := validateBatchPoolCrossFieldRules(parameters.Properties); err != nil {
 		return fmt.Errorf("validating cross-field rules: %+v", err)
