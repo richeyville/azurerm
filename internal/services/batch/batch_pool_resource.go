@@ -1075,10 +1075,12 @@ func resourceBatchUpdate(d *pluginsdk.ResourceData, meta interface{}) error {
 		// start task should have a user identity defined
 		userIdentity := startTask.UserIdentity
 		if userIdentityError := validateUserIdentity(userIdentity); userIdentityError != nil {
-			return fmt.Errorf("creating %s: %+v", *id, userIdentityError)
+			return fmt.Errorf("updating %s: %+v", *id, userIdentityError)
 		}
 
 		parameters.Properties.StartTask = startTask
+	} else {
+		parameters.Properties.StartTask = nil
 	}
 
 	if !features.FivePointOh() {
@@ -1100,6 +1102,8 @@ func resourceBatchUpdate(d *pluginsdk.ResourceData, meta interface{}) error {
 
 	if targetNodeCommunicationMode, ok := d.GetOk("target_node_communication_mode"); ok {
 		parameters.Properties.TargetNodeCommunicationMode = pointer.To(pool.NodeCommunicationMode(targetNodeCommunicationMode.(string)))
+	} else {
+		parameters.Properties.TargetNodeCommunicationMode = nil
 	}
 
 	if err := validateBatchPoolCrossFieldRules(parameters.Properties); err != nil {
