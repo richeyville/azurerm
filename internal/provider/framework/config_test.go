@@ -26,16 +26,9 @@ func TestProviderConfig_LoadDefault(t *testing.T) {
 		t.Skip("ARM_CLIENT_SECRET env var not set")
 	}
 
-	enhancedValidation, _ := basetypes.NewObjectValueFrom(context.Background(), EnhancedValidationModelAttributes, map[string]attr.Value{
-		"locations":          basetypes.NewBoolValue(false),
-		"resource_providers": basetypes.NewBoolValue(false),
-	})
-	enhancedValidationList, _ := basetypes.NewListValue(types.ObjectType{}.WithAttributeTypes(EnhancedValidationModelAttributes), []attr.Value{enhancedValidation})
-
 	testData := &ProviderModel{
 		ResourceProviderRegistrations: types.StringValue("none"),
 		Features:                      defaultFeaturesList(),
-		EnhancedValidation:            enhancedValidationList,
 	}
 
 	testConfig.Load(context.Background(), testData, "unittest", &diag.Diagnostics{})
@@ -139,8 +132,8 @@ func TestProviderConfig_LoadDefault(t *testing.T) {
 		t.Errorf("expected key_vault.recover_soft_deleted_hsm_keys to be true")
 	}
 
-	if !features.LogAnalyticsWorkspace.PermanentlyDeleteOnDestroy {
-		t.Errorf("expected log_analytics_workspace.permanently_delete_on_destroy to be true")
+	if features.LogAnalyticsWorkspace.PermanentlyDeleteOnDestroy {
+		t.Errorf("expected log_analytics_workspace.permanently_delete_on_destroy to be false")
 	}
 
 	if features.TemplateDeployment.DeleteNestedItemsDuringDeletion {
@@ -217,6 +210,10 @@ func TestProviderConfig_LoadDefault(t *testing.T) {
 
 	if features.DatabricksWorkspace.ForceDelete {
 		t.Errorf("expected databricks_workspace.ForceDelete to be false")
+	}
+
+	if features.EnhancedValidation.PreflightEnabled {
+		t.Errorf("expected enhanced_validation.preflight_enabled to be false")
 	}
 }
 
@@ -337,7 +334,15 @@ func defaultFeaturesList() types.List {
 	})
 	databricksWorkspaceList, _ := basetypes.NewListValue(types.ObjectType{}.WithAttributeTypes(DatabricksWorkspaceAttributes), []attr.Value{databricksWorkspace})
 
+	enhancedValidation, _ := basetypes.NewObjectValueFrom(context.Background(), EnhancedValidationModelAttributes, map[string]attr.Value{
+		"locations":          basetypes.NewBoolNull(),
+		"resource_providers": basetypes.NewBoolNull(),
+		"preflight_enabled":  basetypes.NewBoolNull(),
+	})
+	enhancedValidationList, _ := basetypes.NewListValue(types.ObjectType{}.WithAttributeTypes(EnhancedValidationModelAttributes), []attr.Value{enhancedValidation})
+
 	fData, d := basetypes.NewObjectValue(FeaturesAttributes, map[string]attr.Value{
+		"enhanced_validation":        enhancedValidationList,
 		"api_management":             apiManagementList,
 		"app_configuration":          appConfigurationList,
 		"application_insights":       applicationInsightsList,

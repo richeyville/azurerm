@@ -13,6 +13,7 @@ func Default() UserFeatures {
 		EnhancedValidation: EnhancedValidationFeatures{
 			Locations:         !FivePointOh(),
 			ResourceProviders: !FivePointOh(),
+			PreflightEnabled:  false,
 		},
 		AppConfiguration: AppConfigurationFeatures{
 			PurgeSoftDeleteOnDestroy: true,
