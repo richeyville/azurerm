@@ -82,13 +82,13 @@ provider "azurerm" {
 }
 
 resource "azurerm_cost_anomaly_alert" "test" {
-  name            = "-acctest-%d"
-  display_name    = "acctest %d"
-  email_subject   = "Hi"
-  email_addresses = ["test@test.com", "test@hashicorp.developer"]
-  message         = "Oops, cost anomaly"
+  name            = "schedview%s"
+  display_name    = "Daily Spend Review"
+  email_subject   = "Daily Summary"
+  email_addresses = ["admin@example.com", "ops@example.com"]
+  message         = "Please review the daily spending summary"
 }
-`, data.RandomInteger, data.RandomInteger)
+`, data.RandomStringOfLength(8))
 }
 
 func (AnomalyAlertResource) completeConfig(data acceptance.TestData) string {
@@ -100,14 +100,14 @@ provider "azurerm" {
 data "azurerm_subscription" "test" {}
 
 resource "azurerm_cost_anomaly_alert" "test" {
-  name            = "-acctest-%d"
-  display_name    = "acctest %d"
+  name            = "schedview%s"
+  display_name    = "Daily Spend Review"
   subscription_id = data.azurerm_subscription.test.id
-  email_subject   = "Hi"
-  email_addresses = ["test@test.com", "test@hashicorp.developer"]
-  message         = "Cost anomaly complete test"
+  email_subject   = "Daily Summary"
+  email_addresses = ["admin@example.com", "ops@example.com"]
+  message         = "Please review the daily spending summary"
 }
-`, data.RandomInteger, data.RandomInteger)
+`, data.RandomStringOfLength(8))
 }
 
 func (r AnomalyAlertResource) requiresImportConfig(data acceptance.TestData) string {
@@ -132,13 +132,13 @@ provider "azurerm" {
 }
 
 resource "azurerm_cost_anomaly_alert" "test" {
-  name            = "-acctest-%d"
-  display_name    = "acctest name update %d"
-  email_subject   = "Hi you!"
-  email_addresses = ["tester@test.com", "test2@hashicorp.developer"]
-  message         = "An updated cost anomaly for you"
+  name            = "schedview%s"
+  display_name    = "Weekly Spend Review"
+  email_subject   = "Weekly Summary"
+  email_addresses = ["ops@example.com", "finance@example.com"]
+  message         = "Please review the weekly spending summary"
 }
-`, data.RandomInteger, data.RandomInteger)
+`, data.RandomStringOfLength(8))
 }
 
 func (AnomalyAlertResource) notificationEmailConfig(data acceptance.TestData) string {
@@ -148,12 +148,12 @@ provider "azurerm" {
 }
 
 resource "azurerm_cost_anomaly_alert" "test" {
-  name               = "-acctest-%d"
-  display_name       = "acctest %d"
-  email_subject      = "Hi"
-  email_addresses    = ["test@test.com", "test@hashicorp.developer"]
-  notification_email = "othertest@hashicorp.developer"
-  message            = "Custom sender email configured"
+  name               = "schedview%s"
+  display_name       = "Daily Spend Review"
+  email_subject      = "Daily Summary"
+  email_addresses    = ["admin@example.com", "ops@example.com"]
+  notification_email = "finance@example.com"
+  message            = "Please review the daily spending summary"
 }
-`, data.RandomInteger, data.RandomInteger)
+`, data.RandomStringOfLength(8))
 }
