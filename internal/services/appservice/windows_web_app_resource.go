@@ -17,7 +17,7 @@ import (
 	"github.com/hashicorp/go-azure-helpers/resourcemanager/identity"
 	"github.com/hashicorp/go-azure-helpers/resourcemanager/location"
 	"github.com/hashicorp/go-azure-sdk/resource-manager/web/2023-01-01/resourceproviders"
-	"github.com/hashicorp/go-azure-sdk/resource-manager/web/2023-12-01/webapps"
+	"github.com/hashicorp/go-azure-sdk/resource-manager/web/2025-05-01/webapps"
 	"github.com/hashicorp/terraform-provider-azurerm/internal/features"
 	"github.com/hashicorp/terraform-provider-azurerm/internal/sdk"
 	"github.com/hashicorp/terraform-provider-azurerm/internal/services/appservice/helpers"
@@ -31,44 +31,45 @@ import (
 type WindowsWebAppResource struct{}
 
 type WindowsWebAppModel struct {
-	Name                               string                                     `tfschema:"name"`
-	ResourceGroup                      string                                     `tfschema:"resource_group_name"`
-	Location                           string                                     `tfschema:"location"`
-	ServicePlanId                      string                                     `tfschema:"service_plan_id"`
-	AppSettings                        map[string]string                          `tfschema:"app_settings"`
-	StickySettings                     []helpers.StickySettings                   `tfschema:"sticky_settings"`
-	AuthSettings                       []helpers.AuthSettings                     `tfschema:"auth_settings"`
-	AuthV2Settings                     []helpers.AuthV2Settings                   `tfschema:"auth_settings_v2"`
-	Backup                             []helpers.Backup                           `tfschema:"backup"`
-	ClientAffinityEnabled              bool                                       `tfschema:"client_affinity_enabled"`
-	ClientCertEnabled                  bool                                       `tfschema:"client_certificate_enabled"`
-	ClientCertMode                     string                                     `tfschema:"client_certificate_mode"`
-	ClientCertExclusionPaths           string                                     `tfschema:"client_certificate_exclusion_paths"`
-	Enabled                            bool                                       `tfschema:"enabled"`
-	HttpsOnly                          bool                                       `tfschema:"https_only"`
-	Identity                           []identity.ModelSystemAssignedUserAssigned `tfschema:"identity"`
-	KeyVaultReferenceIdentityID        string                                     `tfschema:"key_vault_reference_identity_id"`
-	LogsConfig                         []helpers.LogsConfig                       `tfschema:"logs"`
-	PublicNetworkAccess                bool                                       `tfschema:"public_network_access_enabled"`
-	PublishingDeployBasicAuthEnabled   bool                                       `tfschema:"webdeploy_publish_basic_authentication_enabled"`
-	PublishingFTPBasicAuthEnabled      bool                                       `tfschema:"ftp_publish_basic_authentication_enabled"`
-	SiteConfig                         []helpers.SiteConfigWindows                `tfschema:"site_config"`
-	StorageAccounts                    []helpers.StorageAccount                   `tfschema:"storage_account"`
-	ConnectionStrings                  []helpers.ConnectionString                 `tfschema:"connection_string"`
-	CustomDomainVerificationId         string                                     `tfschema:"custom_domain_verification_id"`
-	HostingEnvId                       string                                     `tfschema:"hosting_environment_id"`
-	DefaultHostname                    string                                     `tfschema:"default_hostname"`
-	Kind                               string                                     `tfschema:"kind"`
-	OutboundIPAddresses                string                                     `tfschema:"outbound_ip_addresses"`
-	OutboundIPAddressList              []string                                   `tfschema:"outbound_ip_address_list"`
-	PossibleOutboundIPAddresses        string                                     `tfschema:"possible_outbound_ip_addresses"`
-	PossibleOutboundIPAddressList      []string                                   `tfschema:"possible_outbound_ip_address_list"`
-	SiteCredentials                    []helpers.SiteCredential                   `tfschema:"site_credential"`
-	ZipDeployFile                      string                                     `tfschema:"zip_deploy_file"`
-	Tags                               map[string]string                          `tfschema:"tags"`
-	VirtualNetworkBackupRestoreEnabled bool                                       `tfschema:"virtual_network_backup_restore_enabled"`
-	VirtualNetworkImagePullEnabled     bool                                       `tfschema:"virtual_network_image_pull_enabled"`
-	VirtualNetworkSubnetID             string                                     `tfschema:"virtual_network_subnet_id"`
+	Name                                    string                                     `tfschema:"name"`
+	ResourceGroup                           string                                     `tfschema:"resource_group_name"`
+	Location                                string                                     `tfschema:"location"`
+	ServicePlanId                           string                                     `tfschema:"service_plan_id"`
+	AppSettings                             map[string]string                          `tfschema:"app_settings"`
+	StickySettings                          []helpers.StickySettings                   `tfschema:"sticky_settings"`
+	AuthSettings                            []helpers.AuthSettings                     `tfschema:"auth_settings"`
+	AuthV2Settings                          []helpers.AuthV2Settings                   `tfschema:"auth_settings_v2"`
+	Backup                                  []helpers.Backup                           `tfschema:"backup"`
+	ClientAffinityEnabled                   bool                                       `tfschema:"client_affinity_enabled"`
+	ClientCertEnabled                       bool                                       `tfschema:"client_certificate_enabled"`
+	ClientCertMode                          string                                     `tfschema:"client_certificate_mode"`
+	ClientCertExclusionPaths                string                                     `tfschema:"client_certificate_exclusion_paths"`
+	Enabled                                 bool                                       `tfschema:"enabled"`
+	HttpsOnly                               bool                                       `tfschema:"https_only"`
+	Identity                                []identity.ModelSystemAssignedUserAssigned `tfschema:"identity"`
+	KeyVaultReferenceIdentityID             string                                     `tfschema:"key_vault_reference_identity_id"`
+	LogsConfig                              []helpers.LogsConfig                       `tfschema:"logs"`
+	PublicNetworkAccess                     bool                                       `tfschema:"public_network_access_enabled"`
+	PublishingDeployBasicAuthEnabled        bool                                       `tfschema:"webdeploy_publish_basic_authentication_enabled"`
+	PublishingFTPBasicAuthEnabled           bool                                       `tfschema:"ftp_publish_basic_authentication_enabled"`
+	SiteConfig                              []helpers.SiteConfigWindows                `tfschema:"site_config"`
+	StorageAccounts                         []helpers.StorageAccount                   `tfschema:"storage_account"`
+	ConnectionStrings                       []helpers.ConnectionString                 `tfschema:"connection_string"`
+	CustomDomainVerificationId              string                                     `tfschema:"custom_domain_verification_id"`
+	HostingEnvId                            string                                     `tfschema:"hosting_environment_id"`
+	DefaultHostname                         string                                     `tfschema:"default_hostname"`
+	Kind                                    string                                     `tfschema:"kind"`
+	OutboundIPAddresses                     string                                     `tfschema:"outbound_ip_addresses"`
+	OutboundIPAddressList                   []string                                   `tfschema:"outbound_ip_address_list"`
+	PossibleOutboundIPAddresses             string                                     `tfschema:"possible_outbound_ip_addresses"`
+	PossibleOutboundIPAddressList           []string                                   `tfschema:"possible_outbound_ip_address_list"`
+	SiteCredentials                         []helpers.SiteCredential                   `tfschema:"site_credential"`
+	ZipDeployFile                           string                                     `tfschema:"zip_deploy_file"`
+	Tags                                    map[string]string                          `tfschema:"tags"`
+	VirtualNetworkBackupRestoreEnabled      bool                                       `tfschema:"virtual_network_backup_restore_enabled"`
+	VirtualNetworkImagePullEnabled          bool                                       `tfschema:"virtual_network_image_pull_enabled"`
+	VirtualNetworkSubnetID                  string                                     `tfschema:"virtual_network_subnet_id"`
+	VirtualNetworkApplicationTrafficEnabled bool                                       `tfschema:"virtual_network_application_traffic_enabled"`
 }
 
 var (
@@ -214,6 +215,12 @@ func (r WindowsWebAppResource) Arguments() map[string]*pluginsdk.Schema {
 			Optional:     true,
 			ValidateFunc: commonids.ValidateSubnetID,
 		},
+
+		"virtual_network_application_traffic_enabled": {
+			Type:     pluginsdk.TypeBool,
+			Optional: true,
+			Default:  false,
+		},
 	}
 
 	if !features.FivePointOh() {
@@ -222,6 +229,9 @@ func (r WindowsWebAppResource) Arguments() map[string]*pluginsdk.Schema {
 			Optional: true,
 			Computed: true,
 		}
+
+		s["virtual_network_application_traffic_enabled"].Computed = true
+		s["virtual_network_application_traffic_enabled"].Default = nil
 	}
 
 	return s
@@ -394,15 +404,17 @@ func (r WindowsWebAppResource) Create() sdk.ResourceFunc {
 				Tags:     pointer.To(webApp.Tags),
 				Identity: expandedIdentity,
 				Properties: &webapps.SiteProperties{
-					ServerFarmId:             pointer.To(webApp.ServicePlanId),
-					Enabled:                  pointer.To(webApp.Enabled),
-					HTTPSOnly:                pointer.To(webApp.HttpsOnly),
-					SiteConfig:               siteConfig,
-					ClientAffinityEnabled:    pointer.To(webApp.ClientAffinityEnabled),
-					ClientCertEnabled:        pointer.To(webApp.ClientCertEnabled),
-					ClientCertMode:           pointer.To(webapps.ClientCertMode(webApp.ClientCertMode)),
-					VnetBackupRestoreEnabled: pointer.To(webApp.VirtualNetworkBackupRestoreEnabled),
-					VnetRouteAllEnabled:      siteConfig.VnetRouteAllEnabled,
+					ServerFarmId:          pointer.To(webApp.ServicePlanId),
+					Enabled:               pointer.To(webApp.Enabled),
+					HTTPSOnly:             pointer.To(webApp.HttpsOnly),
+					SiteConfig:            siteConfig,
+					ClientAffinityEnabled: pointer.To(webApp.ClientAffinityEnabled),
+					ClientCertEnabled:     pointer.To(webApp.ClientCertEnabled),
+					ClientCertMode:        pointer.To(webapps.ClientCertMode(webApp.ClientCertMode)),
+					OutboundVnetRouting: &webapps.OutboundVnetRouting{
+						BackupRestoreTraffic: pointer.To(webApp.VirtualNetworkBackupRestoreEnabled),
+						ApplicationTraffic:   pointer.To(webApp.VirtualNetworkApplicationTrafficEnabled),
+					},
 				},
 			}
 
@@ -413,10 +425,19 @@ func (r WindowsWebAppResource) Create() sdk.ResourceFunc {
 				}
 
 				if !rawVnetImagePullEnabled.IsNull() {
-					siteEnvelope.Properties.VnetImagePullEnabled = pointer.To(webApp.VirtualNetworkImagePullEnabled)
+					siteEnvelope.Properties.OutboundVnetRouting.ImagePullTraffic = pointer.To(webApp.VirtualNetworkImagePullEnabled)
+				}
+
+				rawSiteVnetRouting, err := metadata.GetRawConfigAt("site_config.0.vnet_route_all_enabled")
+				if err != nil {
+					return err
+				}
+
+				if !rawSiteVnetRouting.IsNull() {
+					siteEnvelope.Properties.OutboundVnetRouting.ApplicationTraffic = siteConfig.VnetRouteAllEnabled
 				}
 			} else {
-				siteEnvelope.Properties.VnetImagePullEnabled = pointer.To(webApp.VirtualNetworkImagePullEnabled)
+				siteEnvelope.Properties.OutboundVnetRouting.ImagePullTraffic = pointer.To(webApp.VirtualNetworkImagePullEnabled)
 			}
 
 			pna := helpers.PublicNetworkAccessEnabled
@@ -668,6 +689,18 @@ func (r WindowsWebAppResource) Read() sdk.ResourceFunc {
 				StorageAccounts:   helpers.FlattenStorageAccounts(storageAccounts.Model),
 			}
 
+			currentStack := ""
+			if m := siteMetadata.Model; m != nil && m.Properties != nil {
+				p := *m.Properties
+				if v, ok := p["CURRENT_STACK"]; ok {
+					currentStack = v
+				}
+			}
+
+			siteConfig := helpers.SiteConfigWindows{}
+			if err := siteConfig.Flatten(webAppSiteConfig.Model.Properties, currentStack); err != nil {
+				return err
+			}
 			if model := webApp.Model; model != nil {
 				state.Location = location.Normalize(model.Location)
 				state.Kind = pointer.From(model.Kind)
@@ -687,8 +720,16 @@ func (r WindowsWebAppResource) Read() sdk.ResourceFunc {
 					state.PossibleOutboundIPAddresses = pointer.From(props.PossibleOutboundIPAddresses)
 					state.PossibleOutboundIPAddressList = strings.Split(pointer.From(props.PossibleOutboundIPAddresses), ",")
 					state.PublicNetworkAccess = !strings.EqualFold(pointer.From(props.PublicNetworkAccess), helpers.PublicNetworkAccessDisabled)
-					state.VirtualNetworkBackupRestoreEnabled = pointer.From(props.VnetBackupRestoreEnabled)
-					state.VirtualNetworkImagePullEnabled = pointer.From(props.VnetImagePullEnabled)
+
+					if props.OutboundVnetRouting != nil {
+						state.VirtualNetworkBackupRestoreEnabled = pointer.From(props.OutboundVnetRouting.BackupRestoreTraffic)
+						state.VirtualNetworkImagePullEnabled = pointer.From(props.OutboundVnetRouting.ImagePullTraffic)
+						state.VirtualNetworkApplicationTrafficEnabled = pointer.From(props.OutboundVnetRouting.ApplicationTraffic)
+					}
+
+					if !features.FivePointOh() {
+						siteConfig.VnetRouteAllEnabled = pointer.From(props.OutboundVnetRouting.ApplicationTraffic)
+					}
 
 					serverFarmId, err := commonids.ParseAppServicePlanIDInsensitively(pointer.From(props.ServerFarmId))
 					if err != nil {
@@ -719,18 +760,6 @@ func (r WindowsWebAppResource) Read() sdk.ResourceFunc {
 
 					state.AppSettings = helpers.FlattenWebStringDictionary(appSettings.Model)
 
-					currentStack := ""
-					if m := siteMetadata.Model; m != nil && m.Properties != nil {
-						p := *m.Properties
-						if v, ok := p["CURRENT_STACK"]; ok {
-							currentStack = v
-						}
-					}
-
-					siteConfig := helpers.SiteConfigWindows{}
-					if err := siteConfig.Flatten(webAppSiteConfig.Model.Properties, currentStack); err != nil {
-						return err
-					}
 					siteConfig.SetHealthCheckEvictionTime(state.AppSettings)
 					state.AppSettings = siteConfig.ParseNodeVersion(state.AppSettings)
 
@@ -882,11 +911,15 @@ func (r WindowsWebAppResource) Update() sdk.ResourceFunc {
 			}
 
 			if metadata.ResourceData.HasChange("virtual_network_backup_restore_enabled") {
-				model.Properties.VnetBackupRestoreEnabled = pointer.To(state.VirtualNetworkBackupRestoreEnabled)
+				model.Properties.OutboundVnetRouting.BackupRestoreTraffic = pointer.To(state.VirtualNetworkBackupRestoreEnabled)
 			}
 
 			if metadata.ResourceData.HasChange("virtual_network_image_pull_enabled") {
-				model.Properties.VnetImagePullEnabled = pointer.To(state.VirtualNetworkImagePullEnabled)
+				model.Properties.OutboundVnetRouting.ImagePullTraffic = pointer.To(state.VirtualNetworkImagePullEnabled)
+			}
+
+			if metadata.ResourceData.HasChange("virtual_network_application_traffic_enabled") {
+				model.Properties.OutboundVnetRouting.ApplicationTraffic = pointer.To(state.VirtualNetworkApplicationTrafficEnabled)
 			}
 
 			if metadata.ResourceData.HasChange("virtual_network_subnet_id") {
@@ -922,7 +955,10 @@ func (r WindowsWebAppResource) Update() sdk.ResourceFunc {
 				if err != nil {
 					return err
 				}
-				model.Properties.VnetRouteAllEnabled = existing.Model.Properties.SiteConfig.VnetRouteAllEnabled
+			}
+
+			if !features.FivePointOh() && metadata.ResourceData.HasChange("site_config.0.vnet_route_all_enabled") {
+				model.Properties.OutboundVnetRouting.ApplicationTraffic = &sc.VnetRouteAllEnabled
 			}
 
 			if metadata.ResourceData.HasChange("public_network_access_enabled") {
