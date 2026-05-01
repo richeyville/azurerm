@@ -3,6 +3,8 @@
 
 package signalr
 
+//go:generate go run ../../tools/generator-tests resourceidentity -resource-name signalr_service_custom_domain -service-package-name signalr -properties "name" -compare-values "subscription_id:signalr_service_id,resource_group_name:signalr_service_id,signal_r_name:signalr_service_id"
+
 import (
 	"context"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/hashicorp/go-azure-helpers/lang/pointer"
 	"github.com/hashicorp/go-azure-helpers/lang/response"
+	"github.com/hashicorp/go-azure-helpers/resourcemanager/resourceids"
 	"github.com/hashicorp/go-azure-sdk/resource-manager/signalr/2024-03-01/signalr"
 	"github.com/hashicorp/terraform-provider-azurerm/internal/locks"
 	"github.com/hashicorp/terraform-provider-azurerm/internal/sdk"
@@ -26,7 +29,14 @@ type CustomDomainSignalrServiceModel struct {
 
 type CustomDomainSignalrServiceResource struct{}
 
-var _ sdk.Resource = CustomDomainSignalrServiceResource{}
+var (
+	_ sdk.Resource             = CustomDomainSignalrServiceResource{}
+	_ sdk.ResourceWithIdentity = CustomDomainSignalrServiceResource{}
+)
+
+func (r CustomDomainSignalrServiceResource) Identity() resourceids.ResourceId {
+	return &signalr.CustomDomainId{}
+}
 
 func (r CustomDomainSignalrServiceResource) Arguments() map[string]*pluginsdk.Schema {
 	return map[string]*pluginsdk.Schema{
@@ -143,6 +153,9 @@ func (r CustomDomainSignalrServiceResource) Create() sdk.ResourceFunc {
 			}
 
 			metadata.SetID(id)
+			if err := pluginsdk.SetResourceIdentityData(metadata.ResourceData, &id); err != nil {
+				return err
+			}
 			return nil
 		},
 	}
@@ -166,27 +179,7 @@ func (r CustomDomainSignalrServiceResource) Read() sdk.ResourceFunc {
 				return fmt.Errorf("retrieving %s: %+v", id, err)
 			}
 
-			state := CustomDomainSignalrServiceModel{
-				Name:             id.CustomDomainName,
-				SignalRServiceId: signalr.NewSignalRID(id.SubscriptionId, id.ResourceGroupName, id.SignalRName).ID(),
-			}
-
-			if model := resp.Model; model != nil {
-				props := model.Properties
-				signalrCustomCertificateId := ""
-				if props.CustomCertificate.Id != nil {
-					signalrCustomCertificateID, err := signalr.ParseCustomCertificateIDInsensitively(*props.CustomCertificate.Id)
-					if err != nil {
-						return fmt.Errorf("parsing signalr custom cert id for %s: %+v", id, err)
-					}
-					signalrCustomCertificateId = signalrCustomCertificateID.ID()
-				}
-
-				state.SignalrCustomCertificateId = signalrCustomCertificateId
-				state.DomainName = props.DomainName
-			}
-
-			return metadata.Encode(&state)
+			return r.flatten(metadata, id, resp.Model)
 		},
 	}
 }
@@ -270,4 +263,30 @@ func signalrServiceCustomDomainDeleteRefreshFunc(ctx context.Context, client *si
 
 		return res, "Exists", nil
 	}
+}
+
+func (r CustomDomainSignalrServiceResource) flatten(metadata sdk.ResourceMetaData, id *signalr.CustomDomainId, model *signalr.CustomDomain) error {
+	state := CustomDomainSignalrServiceModel{
+		Name:             id.CustomDomainName,
+		SignalRServiceId: signalr.NewSignalRID(id.SubscriptionId, id.ResourceGroupName, id.SignalRName).ID(),
+	}
+
+	if model != nil {
+		props := model.Properties
+		state.DomainName = props.DomainName
+
+		if props.CustomCertificate.Id != nil {
+			signalrCustomCertificateID, err := signalr.ParseCustomCertificateIDInsensitively(*props.CustomCertificate.Id)
+			if err != nil {
+				return fmt.Errorf("parsing signalr custom cert id for %s: %+v", *id, err)
+			}
+			state.SignalrCustomCertificateId = signalrCustomCertificateID.ID()
+		}
+	}
+
+	if err := pluginsdk.SetResourceIdentityData(metadata.ResourceData, id); err != nil {
+		return err
+	}
+
+	return metadata.Encode(&state)
 }
