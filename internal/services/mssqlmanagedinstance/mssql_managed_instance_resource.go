@@ -5,6 +5,7 @@ package mssqlmanagedinstance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"regexp"
@@ -21,9 +22,12 @@ import (
 	"github.com/hashicorp/go-azure-sdk/resource-manager/sql/2023-08-01-preview/managedinstanceadministrators"
 	"github.com/hashicorp/go-azure-sdk/resource-manager/sql/2023-08-01-preview/managedinstanceazureadonlyauthentications"
 	"github.com/hashicorp/go-azure-sdk/resource-manager/sql/2023-08-01-preview/managedinstances"
+	"github.com/hashicorp/go-azure-sdk/sdk/client/pollers"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-provider-azurerm/internal/features"
+	"github.com/hashicorp/terraform-provider-azurerm/internal/locks"
 	"github.com/hashicorp/terraform-provider-azurerm/internal/sdk"
+	"github.com/hashicorp/terraform-provider-azurerm/internal/services/mssqlmanagedinstance/custompollers"
 	"github.com/hashicorp/terraform-provider-azurerm/internal/services/mssqlmanagedinstance/validate"
 	"github.com/hashicorp/terraform-provider-azurerm/internal/tf/pluginsdk"
 	"github.com/hashicorp/terraform-provider-azurerm/internal/tf/validation"
@@ -56,6 +60,7 @@ type MsSqlManagedInstanceModel struct {
 	ServicePrincipalType              string                              `tfschema:"service_principal_type"`
 	SkuName                           string                              `tfschema:"sku_name"`
 	StorageAccountType                string                              `tfschema:"storage_account_type"`
+	StorageIOps                       int64                               `tfschema:"storage_iops"`
 	StorageSizeInGb                   int64                               `tfschema:"storage_size_in_gb"`
 	SubnetId                          string                              `tfschema:"subnet_id"`
 	TimezoneId                        string                              `tfschema:"timezone_id"`
@@ -320,6 +325,14 @@ func (r MsSqlManagedInstanceResource) Arguments() map[string]*pluginsdk.Schema {
 			}, false),
 		},
 
+		"storage_iops": {
+			Type:     schema.TypeInt,
+			Optional: true,
+			// NOTE: O+C - Azure returns a calculated IOPS value for GPv2 instances when `storage_iops` is omitted.
+			Computed:     true,
+			ValidateFunc: validation.IntBetween(300, 80000),
+		},
+
 		"timezone_id": {
 			Type:         schema.TypeString,
 			Optional:     true,
@@ -407,15 +420,34 @@ func (r MsSqlManagedInstanceResource) CustomizeDiff() sdk.ResourceFunc {
 
 			_, aadAdminOk := rd.GetOk("azure_active_directory_administrator")
 			authOnlyEnabled := rd.Get("azure_active_directory_administrator.0.azuread_authentication_only_enabled").(bool)
-			adminLogin := rd.GetRawConfig().AsValueMap()["administrator_login"]
-			adminPassword := rd.GetRawConfig().AsValueMap()["administrator_login_password"]
+			rawConfig := rd.GetRawConfig().AsValueMap()
+			adminLogin := rawConfig["administrator_login"]
+			adminPassword := rawConfig["administrator_login_password"]
 
 			if aadAdminOk && !authOnlyEnabled && (adminLogin.IsNull() || adminPassword.IsNull()) {
 				return fmt.Errorf("`administrator_login` and `administrator_login_password` are required when `azuread_authentication_only_enabled` is false")
 			}
 
+			// Unknown values can come from expressions and may later resolve to null, so only
+			// validate `storage_iops` rules when the argument is known to be explicitly configured.
+			if storageIOps, ok := rawConfig["storage_iops"]; ok && storageIOps.IsKnown() && !storageIOps.IsNull() {
+				if !rd.Get("general_purpose_v2_enabled").(bool) {
+					return errors.New("`storage_iops` can only be set when `general_purpose_v2_enabled` is `true`")
+				}
+
+				if sku := rd.Get("sku_name").(string); strings.HasPrefix(sku, "BC_") {
+					return fmt.Errorf("`storage_iops` is not supported on Business Critical SKUs, got SKU `%s`", sku)
+				}
+			}
+
 			if sku := rd.Get("sku_name").(string); strings.HasPrefix(sku, "BC_") && rd.Get("general_purpose_v2_enabled").(bool) {
 				return fmt.Errorf("`general_purpose_v2_enabled` cannot be set to `true` on Business Critical SKUs, got SKU `%s`", sku)
+			}
+
+			// Zone redundancy is not available for Next-gen General Purpose instances.
+			// https://learn.microsoft.com/azure/azure-sql/managed-instance/high-availability-sla-local-zone-redundancy#next-gen-general-purpose-service-tier
+			if rd.Get("zone_redundant_enabled").(bool) && rd.Get("general_purpose_v2_enabled").(bool) {
+				return errors.New("`zone_redundant_enabled` cannot be set to `true` when `general_purpose_v2_enabled` is `true`")
 			}
 
 			return nil
@@ -461,6 +493,8 @@ func (r MsSqlManagedInstanceResource) Create() sdk.ResourceFunc {
 				}
 			}
 
+			isGeneralPurposeV2 := expandMsSqlManagedInstanceGeneralPurposeV2Enabled(model.GeneralPurposeV2Enabled, model.SkuName)
+
 			parameters := managedinstances.ManagedInstance{
 				Sku:      sku,
 				Identity: r.expandIdentity(model.Identity),
@@ -470,7 +504,7 @@ func (r MsSqlManagedInstanceResource) Create() sdk.ResourceFunc {
 					AdministratorLoginPassword:       pointer.To(model.AdministratorLoginPassword),
 					Collation:                        pointer.To(model.Collation),
 					DnsZonePartner:                   pointer.To(model.DnsZonePartnerId),
-					IsGeneralPurposeV2:               expandMsSqlManagedInstanceGeneralPurposeV2Enabled(model.GeneralPurposeV2Enabled, model.SkuName),
+					IsGeneralPurposeV2:               isGeneralPurposeV2,
 					LicenseType:                      pointer.To(managedinstances.ManagedInstanceLicenseType(model.LicenseType)),
 					MaintenanceConfigurationId:       pointer.To(maintenanceConfigId.ID()),
 					MinimalTlsVersion:                pointer.To(model.MinimumTlsVersion),
@@ -488,6 +522,11 @@ func (r MsSqlManagedInstanceResource) Create() sdk.ResourceFunc {
 					HybridSecondaryUsage: pointer.To(managedinstances.HybridSecondaryUsage(model.HybridSecondaryUsage)),
 				},
 				Tags: pointer.To(model.Tags),
+			}
+
+			// If StorageIOps is carried in payload and set to 0, the service will return HTTP 405.
+			if pointer.From(isGeneralPurposeV2) && model.StorageIOps != 0 {
+				parameters.Properties.StorageIOps = pointer.To(model.StorageIOps)
 			}
 
 			if parameters.Identity != nil && len(parameters.Identity.IdentityIds) > 0 {
@@ -703,12 +742,20 @@ func (r MsSqlManagedInstanceResource) Update() sdk.ResourceFunc {
 				props.HybridSecondaryUsage = pointer.To(managedinstances.HybridSecondaryUsage(state.HybridSecondaryUsage))
 			}
 
-			if metadata.ResourceData.HasChange("general_purpose_v2_enabled") {
-				props.IsGeneralPurposeV2 = expandMsSqlManagedInstanceGeneralPurposeV2Enabled(state.GeneralPurposeV2Enabled, state.SkuName)
+			generalPurposeV2Changed := metadata.ResourceData.HasChange("general_purpose_v2_enabled")
+			storageIOpsChanged := metadata.ResourceData.HasChange("storage_iops")
+			skuNameChanged := metadata.ResourceData.HasChange("sku_name")
 
-				// when `general_purpose_v2_enabled` is `nil` or `false`, ensure `storageIOps is not in the request as this is not supported
-				if !pointer.From(props.IsGeneralPurposeV2) {
-					props.StorageIOps = nil
+			effectiveIsGeneralPurposeV2 := expandMsSqlManagedInstanceGeneralPurposeV2Enabled(state.GeneralPurposeV2Enabled, state.SkuName)
+
+			if generalPurposeV2Changed || skuNameChanged {
+				props.IsGeneralPurposeV2 = effectiveIsGeneralPurposeV2
+			}
+
+			if generalPurposeV2Changed || storageIOpsChanged || skuNameChanged {
+				props.StorageIOps = nil
+				if pointer.From(effectiveIsGeneralPurposeV2) {
+					props.StorageIOps = pointer.To(state.StorageIOps)
 				}
 			}
 
@@ -791,6 +838,8 @@ func (r MsSqlManagedInstanceResource) Read() sdk.ResourceFunc {
 
 					model.MinimumTlsVersion = pointer.From(props.MinimalTlsVersion)
 					model.PublicDataEndpointEnabled = pointer.From(props.PublicDataEndpointEnabled)
+					model.GeneralPurposeV2Enabled = pointer.From(props.IsGeneralPurposeV2)
+					model.StorageIOps = pointer.From(props.StorageIOps)
 					model.StorageSizeInGb = pointer.From(props.StorageSizeInGB)
 					model.SubnetId = pointer.From(props.SubnetId)
 					model.TimezoneId = pointer.From(props.TimezoneId)
@@ -803,9 +852,9 @@ func (r MsSqlManagedInstanceResource) Read() sdk.ResourceFunc {
 					}
 					model.DatabaseFormat = string(pointer.From(props.DatabaseFormat))
 					model.HybridSecondaryUsage = string(pointer.From(props.HybridSecondaryUsage))
-					model.GeneralPurposeV2Enabled = pointer.From(props.IsGeneralPurposeV2)
 				}
 			}
+
 			return metadata.Encode(&model)
 		},
 	}
@@ -822,14 +871,83 @@ func (r MsSqlManagedInstanceResource) Delete() sdk.ResourceFunc {
 				return err
 			}
 
+			var state MsSqlManagedInstanceModel
+			if err := metadata.Decode(&state); err != nil {
+				return err
+			}
+
+			var subnetId *commonids.SubnetId
+			if state.SubnetId != "" {
+				parsedSubnetId, err := commonids.ParseSubnetIDInsensitively(state.SubnetId)
+				if err != nil {
+					log.Printf("[WARN] Unable to parse subnet ID %q before deleting %s: %+v", state.SubnetId, *id, err)
+				} else {
+					subnetId = parsedSubnetId
+					locks.ByID(subnetId.ID())
+					defer locks.UnlockByID(subnetId.ID())
+				}
+			}
+
 			err = client.DeleteThenPoll(ctx, *id)
 			if err != nil {
 				return fmt.Errorf("deleting %s: %+v", *id, err)
 			}
 
+			if subnetId == nil {
+				return nil
+			}
+
+			remainingInstancesInSubnet, err := otherMsSqlManagedInstancesExistInSubnet(ctx, client, *id, *subnetId)
+			if err != nil {
+				log.Printf("[WARN] Unable to determine if other SQL Managed Instances remain in subnet %s after deleting %s; skipping network intent policy cleanup wait: %+v", subnetId.ID(), *id, err)
+				return nil
+			}
+			if remainingInstancesInSubnet {
+				log.Printf("[DEBUG] Skipping network intent policy cleanup wait for subnet %s because another SQL Managed Instance still uses the subnet", subnetId.ID())
+				return nil
+			}
+
+			log.Printf("[DEBUG] Waiting for SQL Managed Instance network intent policy cleanup on subnet %s", subnetId.ID())
+			pollerType := custompollers.NewManagedInstanceSubnetNetworkIntentPolicyPoller(metadata.Client.Network.Subnets, *subnetId)
+			poller := pollers.NewPoller(pollerType, 30*time.Second, pollers.DefaultNumberOfDroppedConnectionsToAllow)
+			if err := poller.PollUntilDone(ctx); err != nil {
+				return fmt.Errorf("waiting for SQL Managed Instance network intent policy cleanup on subnet %s: %+v", subnetId.ID(), err)
+			}
+
 			return nil
 		},
 	}
+}
+
+func otherMsSqlManagedInstancesExistInSubnet(ctx context.Context, client *managedinstances.ManagedInstancesClient, currentId commonids.SqlManagedInstanceId, subnetId commonids.SubnetId) (bool, error) {
+	subscriptionId := commonids.NewSubscriptionID(currentId.SubscriptionId)
+
+	instances, err := client.ListComplete(ctx, subscriptionId, managedinstances.DefaultListOperationOptions())
+	if err != nil {
+		return false, fmt.Errorf("listing SQL Managed Instances in subscription %q: %+v", currentId.SubscriptionId, err)
+	}
+
+	for _, instance := range instances.Items {
+		if instance.Id != nil && strings.EqualFold(*instance.Id, currentId.ID()) {
+			continue
+		}
+
+		if instance.Properties == nil || instance.Properties.SubnetId == nil {
+			continue
+		}
+
+		instanceSubnetId, err := commonids.ParseSubnetIDInsensitively(*instance.Properties.SubnetId)
+		if err != nil {
+			log.Printf("[WARN] Unable to parse subnet ID %q for SQL Managed Instance %q: %+v", *instance.Properties.SubnetId, pointer.From(instance.Name), err)
+			continue
+		}
+
+		if strings.EqualFold(instanceSubnetId.ID(), subnetId.ID()) {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }
 
 func (r MsSqlManagedInstanceResource) expandIdentity(input []identity.SystemOrUserAssignedList) *identity.LegacySystemAndUserAssignedMap {
