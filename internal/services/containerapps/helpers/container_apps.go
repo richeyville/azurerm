@@ -1103,9 +1103,9 @@ func ContainerTemplateSchemaComputed() *pluginsdk.Schema {
 	}
 }
 
-func ExpandContainerAppTemplate(input []ContainerTemplate, metadata sdk.ResourceMetaData) *containerapps.Template {
+func ExpandContainerAppTemplate(input []ContainerTemplate, metadata sdk.ResourceMetaData) (*containerapps.Template, error) {
 	if len(input) != 1 {
-		return nil
+		return nil, nil
 	}
 
 	config := input[0]
@@ -1147,11 +1147,14 @@ func ExpandContainerAppTemplate(input []ContainerTemplate, metadata sdk.Resource
 		template.Scale.PollingInterval = pointer.To(config.PollingInterval)
 	}
 
-	if rules := config.expandContainerAppScaleRules(); len(rules) != 0 {
+	rules, err := config.expandContainerAppScaleRules()
+	if err != nil {
+		return nil, err
+	}
+	if len(rules) != 0 {
 		if template.Scale == nil {
 			template.Scale = &containerapps.Scale{}
 		}
-
 		template.Scale.Rules = pointer.To(rules)
 	}
 
@@ -1161,7 +1164,7 @@ func ExpandContainerAppTemplate(input []ContainerTemplate, metadata sdk.Resource
 		}
 	}
 
-	return template
+	return template, nil
 }
 
 func FlattenContainerAppTemplate(input *containerapps.Template) []ContainerTemplate {
@@ -3069,7 +3072,9 @@ func ContainerAppProbesRemoved(metadata sdk.ResourceMetaData) bool {
 type AzureQueueScaleRule struct {
 	Name            string                    `tfschema:"name"`
 	QueueLength     int64                     `tfschema:"queue_length"`
+	AccountName     string                    `tfschema:"account_name"`
 	QueueName       string                    `tfschema:"queue_name"`
+	Identity        string                    `tfschema:"identity"`
 	Authentications []ScaleRuleAuthentication `tfschema:"authentication"`
 }
 
@@ -3091,16 +3096,28 @@ func AzureQueueScaleRuleSchema() *pluginsdk.Schema {
 					ValidateFunc: validation.IntAtLeast(1),
 				},
 
+				"account_name": {
+					Type:         pluginsdk.TypeString,
+					Optional:     true,
+					ValidateFunc: validation.StringIsNotEmpty,
+				},
+
 				"queue_name": {
 					Type:         pluginsdk.TypeString,
 					Required:     true,
 					ValidateFunc: validation.StringIsNotEmpty,
 				},
 
+				"identity": {
+					Type:         pluginsdk.TypeString,
+					Optional:     true,
+					ValidateFunc: validation.StringIsNotEmpty,
+					Description:  "The user-assigned managed identity resource ID to use for queue access.",
+				},
+
 				"authentication": {
 					Type:     pluginsdk.TypeList,
-					Required: true,
-					MinItems: 1,
+					Optional: true,
 					Elem: &pluginsdk.Resource{
 						Schema: map[string]*pluginsdk.Schema{
 							"secret_name": {
@@ -3143,6 +3160,12 @@ func AzureQueueScaleRuleSchemaComputed() *pluginsdk.Schema {
 					Computed: true,
 				},
 
+				"identity": {
+					Type:        pluginsdk.TypeString,
+					Computed:    true,
+					Description: "The user-assigned managed identity resource ID to use for queue access.",
+				},
+
 				"authentication": {
 					Type:     pluginsdk.TypeList,
 					Computed: true,
@@ -3177,6 +3200,7 @@ func CustomScaleRuleSchema() *pluginsdk.Schema {
 	return &pluginsdk.Schema{
 		Type:     pluginsdk.TypeList,
 		Optional: true,
+		Computed: true,
 		Elem: &pluginsdk.Resource{
 			Schema: map[string]*pluginsdk.Schema{
 				"name": {
@@ -3214,8 +3238,7 @@ func CustomScaleRuleSchema() *pluginsdk.Schema {
 
 				"authentication": {
 					Type:     pluginsdk.TypeList,
-					Optional: true,
-					MinItems: 1,
+					Computed: true,
 					Elem: &pluginsdk.Resource{
 						Schema: map[string]*pluginsdk.Schema{
 							"secret_name": {
@@ -3323,8 +3346,7 @@ func HTTPScaleRuleSchema() *pluginsdk.Schema {
 
 				"authentication": {
 					Type:     pluginsdk.TypeList,
-					Optional: true,
-					MinItems: 1,
+					Computed: true,
 					Elem: &pluginsdk.Resource{
 						Schema: map[string]*pluginsdk.Schema{
 							"secret_name": {
@@ -3394,6 +3416,7 @@ func TCPScaleRuleSchema() *pluginsdk.Schema {
 	return &pluginsdk.Schema{
 		Type:     pluginsdk.TypeList,
 		Optional: true,
+		Computed: true,
 		Elem: &pluginsdk.Resource{
 			Schema: map[string]*pluginsdk.Schema{
 				"name": {
@@ -3410,8 +3433,7 @@ func TCPScaleRuleSchema() *pluginsdk.Schema {
 
 				"authentication": {
 					Type:     pluginsdk.TypeList,
-					Optional: true,
-					MinItems: 1,
+					Computed: true,
 					Elem: &pluginsdk.Resource{
 						Schema: map[string]*pluginsdk.Schema{
 							"secret_name": {
@@ -3476,18 +3498,44 @@ type ScaleRuleAuthentication struct {
 	TriggerParam string `tfschema:"trigger_parameter"`
 }
 
-func (c *ContainerTemplate) expandContainerAppScaleRules() []containerapps.ScaleRule {
+func ValidateAzureQueueScaleRule(rule AzureQueueScaleRule) error {
+	if rule.Identity != "" && len(rule.Authentications) > 0 {
+		return fmt.Errorf("`identity` and `authentication` are mutually exclusive in azure_queue_scale_rule %q", rule.Name)
+	}
+	if rule.Identity == "" && len(rule.Authentications) == 0 {
+		return fmt.Errorf("must supply either `identity` or `authentication` in azure_queue_scale_rule %q", rule.Name)
+	}
+	if rule.Identity != "" && rule.AccountName == "" {
+		return fmt.Errorf("`account_name` is required when `identity` is specified in azure_queue_scale_rule %q", rule.Name)
+	}
+	return nil
+}
+
+func (c *ContainerTemplate) expandContainerAppScaleRules() ([]containerapps.ScaleRule, error) {
 	if len(c.AzureQueueScaleRules) == 0 && len(c.CustomScaleRules) == 0 && len(c.HTTPScaleRules) == 0 && len(c.TCPScaleRules) == 0 {
-		return nil
+		return nil, nil
 	}
 	result := make([]containerapps.ScaleRule, 0)
 	for _, v := range c.AzureQueueScaleRules {
+		if err := ValidateAzureQueueScaleRule(v); err != nil {
+			return nil, err
+		}
+
 		r := containerapps.ScaleRule{
 			Name: pointer.To(v.Name),
 			AzureQueue: &containerapps.QueueScaleRule{
 				QueueLength: pointer.To(v.QueueLength),
 				QueueName:   pointer.To(v.QueueName),
 			},
+		}
+		// Only set AccountName if provided
+		if v.AccountName != "" {
+			r.AzureQueue.AccountName = pointer.To(v.AccountName)
+		}
+
+		// Only set Identity if provided
+		if v.Identity != "" {
+			r.AzureQueue.Identity = pointer.To(v.Identity)
 		}
 
 		auths := make([]containerapps.ScaleRuleAuth, 0)
@@ -3576,7 +3624,7 @@ func (c *ContainerTemplate) expandContainerAppScaleRules() []containerapps.Scale
 		result = append(result, r)
 	}
 
-	return result
+	return result, nil
 }
 
 func (c *ContainerTemplate) flattenContainerAppScaleRules(input *[]containerapps.ScaleRule) {
@@ -3592,6 +3640,8 @@ func (c *ContainerTemplate) flattenContainerAppScaleRules(input *[]containerapps
 					Name:        pointer.From(v.Name),
 					QueueLength: pointer.From(q.QueueLength),
 					QueueName:   pointer.From(q.QueueName),
+					AccountName: pointer.From(q.AccountName),
+					Identity:    pointer.From(q.Identity),
 				}
 
 				authentications := make([]ScaleRuleAuthentication, 0)
