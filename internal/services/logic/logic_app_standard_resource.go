@@ -55,6 +55,7 @@ type LogicAppResourceModel struct {
 	StorageAccountShareName    string                                     `tfschema:"storage_account_share_name"`
 	Version                    string                                     `tfschema:"version"`
 	VNETContentShareEnabled    bool                                       `tfschema:"vnet_content_share_enabled"`
+	ForceDisableContentShare   bool                                       `tfschema:"content_share_force_disabled"`
 	VirtualNetworkSubnetId     string                                     `tfschema:"virtual_network_subnet_id"`
 	Tags                       map[string]string                          `tfschema:"tags"`
 
@@ -237,6 +238,13 @@ func (r LogicAppResource) Arguments() map[string]*pluginsdk.Schema {
 		"vnet_content_share_enabled": {
 			Type:     pluginsdk.TypeBool,
 			Optional: true,
+		},
+
+		"content_share_force_disabled": {
+			Type:        pluginsdk.TypeBool,
+			Optional:    true,
+			Default:     false,
+			Description: "Force disable the content share settings.",
 		},
 
 		"virtual_network_subnet_id": {
@@ -623,6 +631,12 @@ func (r LogicAppResource) Read() sdk.ResourceFunc {
 				}
 
 				state.StorageAccountShareName = appSettings[contentShareAppSettingName]
+
+				// Infer content_share_force_disabled from the absence of content share settings
+				_, hasContentFileConnString := appSettings[contentFileConnStringAppSettingName]
+				_, hasContentShare := appSettings[contentShareAppSettingName]
+				state.ForceDisableContentShare = !hasContentFileConnString && !hasContentShare
+
 				delete(appSettings, contentFileConnStringAppSettingName)
 				delete(appSettings, "APP_KIND")
 				delete(appSettings, "AzureFunctionsJobHost__extensionBundle__id")
@@ -758,7 +772,7 @@ func (r LogicAppResource) Update() sdk.ResourceFunc {
 			}
 			existingSiteConfig.AppSettings = pointer.To(currentAppSettings)
 
-			if metadata.ResourceData.HasChanges("site_config", "app_settings", "version", "storage_account_name", "storage_account_access_key") {
+			if metadata.ResourceData.HasChanges("site_config", "app_settings", "version", "storage_account_name", "storage_account_access_key", "content_share_force_disabled") {
 				existingSiteConfig, err = expandLogicAppStandardSiteConfigForUpdate(data.SiteConfig, metadata, existingSiteConfig)
 				if err != nil {
 					return fmt.Errorf("expanding site_config update for %s: %v", *id, err)
@@ -851,6 +865,41 @@ func (r LogicAppResource) Update() sdk.ResourceFunc {
 				return fmt.Errorf("updating %s: %+v", *id, err)
 			}
 
+			// When toggling content_share_force_disabled, we need to explicitly update
+			// app settings via the dedicated API since SiteConfig.AppSettings changes
+			// may not be fully applied during CreateOrUpdate for existing resources.
+			if metadata.ResourceData.HasChange("content_share_force_disabled") {
+				appSettingsResp, err := client.ListApplicationSettings(ctx, *id)
+				if err != nil {
+					return fmt.Errorf("listing application settings for %s: %+v", *id, err)
+				}
+
+				if appSettingsResp.Model != nil {
+					currentSettings := pointer.From(appSettingsResp.Model.Properties)
+
+					if data.ForceDisableContentShare {
+						delete(currentSettings, contentShareAppSettingName)
+						delete(currentSettings, contentFileConnStringAppSettingName)
+					} else {
+						env := metadata.Client.Account.Environment
+						storageSuffix, _ := env.Storage.DomainSuffix()
+						storageConnection := fmt.Sprintf(storageConnectionStringFmt, data.StorageAccountName, data.StorageAccountAccessKey, *storageSuffix)
+						currentSettings[contentFileConnStringAppSettingName] = storageConnection
+
+						if data.StorageAccountShareName != "" {
+							currentSettings[contentShareAppSettingName] = data.StorageAccountShareName
+						} else {
+							currentSettings[contentShareAppSettingName] = strings.ToLower(data.Name) + "-content"
+						}
+					}
+
+					appSettingsResp.Model.Properties = &currentSettings
+					if _, err := client.UpdateApplicationSettings(ctx, *id, *appSettingsResp.Model); err != nil {
+						return fmt.Errorf("updating application settings for %s: %+v", *id, err)
+					}
+				}
+			}
+
 			if metadata.ResourceData.HasChange("connection_string") {
 				connectionStrings := helpers.ExpandConnectionStrings(data.ConnectionStrings)
 				if connectionStrings.Properties != nil {
@@ -914,8 +963,13 @@ func getBasicLogicAppSettings(d LogicAppResourceModel, endpointSuffix string) ([
 		{Name: &storageAppSettingName, Value: &storageConnection},
 		{Name: &functionVersionAppSettingName, Value: &functionVersion},
 		{Name: &appKindPropName, Value: &appKindPropValue},
-		{Name: &contentShareAppSettingName, Value: &contentShare},
-		{Name: &contentFileConnStringAppSettingName, Value: &storageConnection},
+	}
+
+	if !d.ForceDisableContentShare {
+		basicSettings = append(basicSettings,
+			webapps.NameValuePair{Name: &contentShareAppSettingName, Value: &contentShare},
+			webapps.NameValuePair{Name: &contentFileConnStringAppSettingName, Value: &storageConnection},
+		)
 	}
 
 	if d.UseExtensionBundle {
@@ -1211,7 +1265,7 @@ func expandLogicAppStandardSiteConfigForUpdate(d []helpers.LogicAppSiteConfig, m
 		siteConfig.PublicNetworkAccess = pointer.To(reconcilePNA(metadata))
 	}
 
-	if metadata.ResourceData.HasChanges("app_settings", "storage_account_name", "storage_account_share_name", "storage_account_access_key", "version") {
+	if metadata.ResourceData.HasChanges("app_settings", "storage_account_name", "storage_account_share_name", "storage_account_access_key", "version", "content_share_force_disabled") {
 		o, n := metadata.ResourceData.GetChange("app_settings")
 
 		appSettings := make([]webapps.NameValuePair, 0)
@@ -1262,19 +1316,41 @@ func mergeAppSettings(existing []webapps.NameValuePair, old, new map[string]inte
 	oMap := f(old)
 	cMap := f(new)
 
+	forceDisableContentShare := metadata.ResourceData.Get("content_share_force_disabled").(bool)
+
 	if metadata.ResourceData.HasChanges("storage_account_name", "storage_account_access_key") {
 		accountName := metadata.ResourceData.Get("storage_account_name").(string)
 		accountAccessKey := metadata.ResourceData.Get("storage_account_access_key").(string)
 		suffix, _ := metadata.Client.Account.Environment.Storage.DomainSuffix()
 
 		eMap[storageAppSettingName] = fmt.Sprintf(storageConnectionStringFmt, accountName, accountAccessKey, *suffix)
-		eMap[contentFileConnStringAppSettingName] = fmt.Sprintf(storageConnectionStringFmt, accountName, accountAccessKey, *suffix)
+		if !forceDisableContentShare {
+			eMap[contentFileConnStringAppSettingName] = fmt.Sprintf(storageConnectionStringFmt, accountName, accountAccessKey, *suffix)
+		}
 	}
 
-	if metadata.ResourceData.HasChange("storage_account_share_name") {
+	if metadata.ResourceData.HasChange("storage_account_share_name") && !forceDisableContentShare {
 		n := metadata.ResourceData.Get("storage_account_share_name").(string)
 
 		if n != "" {
+			eMap[contentShareAppSettingName] = n
+		} else {
+			name := metadata.ResourceData.Get("name").(string)
+			eMap[contentShareAppSettingName] = strings.ToLower(name) + "-content"
+		}
+	}
+
+	if forceDisableContentShare {
+		delete(eMap, contentShareAppSettingName)
+		delete(eMap, contentFileConnStringAppSettingName)
+	} else if metadata.ResourceData.HasChange("content_share_force_disabled") {
+		// Toggling from true to false — re-add content share settings
+		accountName := metadata.ResourceData.Get("storage_account_name").(string)
+		accountAccessKey := metadata.ResourceData.Get("storage_account_access_key").(string)
+		suffix, _ := metadata.Client.Account.Environment.Storage.DomainSuffix()
+
+		eMap[contentFileConnStringAppSettingName] = fmt.Sprintf(storageConnectionStringFmt, accountName, accountAccessKey, *suffix)
+		if n := metadata.ResourceData.Get("storage_account_share_name").(string); n != "" {
 			eMap[contentShareAppSettingName] = n
 		} else {
 			name := metadata.ResourceData.Get("name").(string)
